@@ -259,9 +259,17 @@ describe("kilit", () => {
   it("ekleme ve çapa fsync edilir", () => {
     const fs = createRequire(import.meta.url)("node:fs") as typeof import("node:fs");
     const asil = fs.fsyncSync;
+    const asilAc = fs.openSync;
+    // /proc yalnız Linux'ta var; fd'nin yolunu openSync'i izleyerek buluruz (macOS'ta da çalışır).
+    const yollar = new Map<number, string>();
     const cagrilar: string[] = [];
+    fs.openSync = ((yol: Parameters<typeof asilAc>[0], ...kalan: unknown[]) => {
+      const fd = (asilAc as (...a: unknown[]) => number)(yol, ...kalan);
+      yollar.set(fd, String(yol));
+      return fd;
+    }) as typeof asilAc;
     fs.fsyncSync = (fd: number) => {
-      cagrilar.push(readlinkSync(`/proc/self/fd/${fd}`));
+      cagrilar.push(realpathSync(yollar.get(fd) ?? `/proc/self/fd/${fd}`));
       asil(fd);
     };
     syncBuiltinESMExports();
@@ -271,6 +279,7 @@ describe("kilit", () => {
       ekle(p, "t", "o", "k", "g", "kim", "a");
     } finally {
       fs.fsyncSync = asil;
+      fs.openSync = asilAc;
       syncBuiltinESMExports();
     }
     const gercek = realpathSync(d);
