@@ -283,7 +283,8 @@ describe("kilit", () => {
       syncBuiltinESMExports();
     }
     const gercek = realpathSync(d);
-    expect(cagrilar).toEqual([join(gercek, "d.jsonl"), join(gercek, "d.son.tmp"), gercek]);
+    const dizin = process.platform === "win32" ? [] : [gercek]; // Windows'ta dizin fsync'i yapılmaz (dizinFsync)
+    expect(cagrilar).toEqual([join(gercek, "d.jsonl"), join(gercek, "d.son.tmp"), ...dizin]);
   });
   it("bayat kilit varken 6 süreç aynı anda yazar, zincir sağlam", async () => {
     const p = join(gecici(), "d.jsonl");

@@ -283,6 +283,7 @@ export function capaYolu(yol: string): string {
 }
 
 function dizinFsync(d: string): void {
+  if (process.platform === "win32") return; // Windows'ta dizin fsync'i yok (EPERM); NTFS üst veriyi günlükler
   const fd = openSync(d, "r");
   try {
     fsyncSync(fd);

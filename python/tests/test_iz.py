@@ -43,7 +43,7 @@ def test_zincir_kirilirsa(tmp_path):
     uret(p)
     s = p.read_text(encoding="utf-8").split("\n")
     del s[1]
-    p.write_text("\n".join(s), encoding="utf-8")
+    p.write_text("\n".join(s), encoding="utf-8", newline="\n")  # Windows'ta da LF (CRLF satır kuralına takılırdı)
     assert defter.dogrula(p)[0].startswith("satır 2")
 
 
@@ -172,7 +172,7 @@ def test_nitelikte_serilestirilemeyen_deger_asil_istisnayi_ezmez(tmp_path):
         with iz.adim("x", nitelikler={"p": Path("a/b"), "k": {1, 2}}, kok=kok, kosu="K2"):
             raise ValueError("asil")
     kay = json.loads((kok / "kosular/K2.jsonl").read_text())
-    assert kay["hata"] == "ValueError" and kay["nitelikler"]["p"] == "a/b"
+    assert kay["hata"] == "ValueError" and kay["nitelikler"]["p"] == str(Path("a/b"))  # str(): Windows'ta a\b
 
 
 def test_gunluk_yazim_hatasi_asil_istisnayi_ezmez(tmp_path, capsys):
@@ -230,7 +230,7 @@ def test_capa_kuyruk_kesmeyi_yakalar(tmp_path):
     assert (tmp_path / "d.son").read_text().strip() == json.loads(p.read_text().splitlines()[-1])["hash"]
     assert defter.dogrula(p) == []
     s = p.read_text().splitlines()
-    p.write_text("\n".join(s[:-1]) + "\n")
+    p.write_text("\n".join(s[:-1]) + "\n", newline="\n")  # Windows'ta da LF
     assert "çapa" in defter.dogrula(p)[0]
     with pytest.raises(defter.DefterHatasi, match="çapa"):
         defter.ekle(p, "t", "o", "k", "g", "kim", "yeni")

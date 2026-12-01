@@ -80,10 +80,11 @@ def defter_onek(yol: str = "iz/defter.jsonl", taban: str = "origin/main") -> int
         eski = b""
     else:
         eski = subprocess.run(["git", "show", f"{taban}:./{yol}"], capture_output=True, check=True).stdout
-    with tempfile.NamedTemporaryFile(suffix=".jsonl") as f:
-        f.write(eski)
-        f.flush()
-        onek = subprocess.run([sys.executable, "-m", "iz", "defter-onek", f.name, yol]).returncode
+    with tempfile.TemporaryDirectory() as d:  # açık NamedTemporaryFile'ı Windows'ta başka süreç okuyamaz
+        f = f"{d}/eski.jsonl"
+        with open(f, "wb") as fw:
+            fw.write(eski)
+        onek = subprocess.run([sys.executable, "-m", "iz", "defter-onek", f, yol]).returncode
     return onek or subprocess.run([sys.executable, "-m", "iz", "defter-dogrula", yol]).returncode
 ```
 

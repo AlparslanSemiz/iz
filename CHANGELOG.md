@@ -9,6 +9,8 @@ Okuyucu N ve N-1 biçimini okur, daha eskisini ve bilmediği ileri sürümü red
 
 ## Yayımlanmamış
 
+- Windows uyumu (patch; POSIX davranışı değişmedi): defter kilidi Windows'ta `msvcrt.locking` (dosya sonunun ötesinde tek bayt, süresiz bekleyerek), POSIX'te yine `flock`; dizin fsync'i Windows'ta atlanır (Python ve TS); çapa dosyası her platformda LF yazılır; README tüketici kapısı açık `NamedTemporaryFile` yerine geçici dizin kullanır.
+
 - vitest 4.1.12'ye yükseltildi (tinypool/@vitest/mocker güvenlik açıkları; yalnız geliştirme bağımlılığı).
 
 ## 0.7.0 (2026-11-21)
