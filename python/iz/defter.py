@@ -5,11 +5,13 @@ yeniden biçimlenmiş satır, aynı anahtarın iki kez geçmesi, ondalık ya da 
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import re
 import sys
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -152,39 +154,46 @@ def _dizin_fsync(d: Path) -> None:
         os.close(fd)
 
 
-_WIN_KILIT_KONUMU = 2**62  # Windows kilidi zorunludur (kilitli bayt başka tutamaktan okunamaz): dosya sonunun çok ötesindeki tek bayt kilitlenir
+if sys.platform == "win32":
+    _WIN_KILIT_KONUMU = 2**62  # Windows kilidi zorunludur (kilitli bayt başka tutamaktan okunamaz): dosya sonunun çok ötesindeki tek bayt
+    _WIN_KILIT_DOLU = (errno.EACCES, errno.EDEADLOCK)  # LK_NBLCK: bölge başka tutamakta; başka her hata kalıcıdır, yükseltilir
 
+    def _win_kilit(f: BinaryIO, kip: int) -> None:
+        """Konum korunur. LK_NBLCK yalnız kilit doluyken 10-50 ms aralıkla yeniden denenir (flock gibi süresiz bekler)."""
+        konum = f.tell()
+        f.seek(_WIN_KILIT_KONUMU)
+        try:
+            bekleme = 0.01
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), kip, 1)
+                    return
+                except OSError as e:
+                    if kip != msvcrt.LK_NBLCK or e.errno not in _WIN_KILIT_DOLU:
+                        raise
+                time.sleep(bekleme)
+                bekleme = min(bekleme * 2, 0.05)
+        finally:
+            f.seek(konum)
 
-@contextmanager
-def _kilitli(f: BinaryIO) -> Generator[None]:
-    """Süreçler arası özel kilit: POSIX'te flock, Windows'ta msvcrt (bekleyerek). Dosya konumu korunur."""
-    if sys.platform != "win32":
+    @contextmanager
+    def _kilitli(f: BinaryIO) -> Generator[None]:
+        """Süreçler arası özel kilit (Windows, msvcrt); bekleyerek alınır, istisnada da bırakılır."""
+        _win_kilit(f, msvcrt.LK_NBLCK)
+        try:
+            yield
+        finally:
+            _win_kilit(f, msvcrt.LK_UNLCK)
+else:
+
+    @contextmanager
+    def _kilitli(f: BinaryIO) -> Generator[None]:
+        """Süreçler arası özel kilit (POSIX, flock); istisnada da bırakılır."""
         fcntl.flock(f.fileno(), fcntl.LOCK_EX)
         try:
             yield
         finally:
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        return
-    _win_kilit(f, msvcrt.LK_LOCK)
-    try:
-        yield
-    finally:
-        _win_kilit(f, msvcrt.LK_UNLCK)
-
-
-def _win_kilit(f: BinaryIO, kip: int) -> None:
-    konum = f.tell()
-    f.seek(_WIN_KILIT_KONUMU)
-    try:
-        while True:
-            try:
-                msvcrt.locking(f.fileno(), kip, 1)
-                return
-            except OSError:  # LK_LOCK ~10 sn deneyip vazgeçer; flock gibi süresiz beklenir
-                if kip != msvcrt.LK_LOCK:
-                    raise
-    finally:
-        f.seek(konum)
 
 
 def capa_yaz(yol: Yol, hash_: str) -> None:
