@@ -10,4 +10,4 @@ __all__ = ["adim", "uuid7", "DefterHatasi", "KanonikHatasi", "dogrula", "ekle", 
            "KapiHatasi", "kapilari_kos", "koken", "markdown", "GunlukHatasi", "eksik_adimlar", "gunluk_oku",
            "kosu_durumu", "maskele", "SEMA_SURUMU", "SurumHatasi", "kayit_surumu", "sema_yolu", "testdata_dizini"]
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"

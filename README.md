@@ -2,7 +2,7 @@
 
 **English summary:** `iz` is a dependency-free trace library with matching Python 3.12 (stdlib only) and strict TypeScript implementations. It provides a step log (JSONL), a tamper-evident append-only decision ledger (hash chain), an output provenance card, and a gate runner that fails when steps are unrecorded. Both languages share one data format, golden files (`testdata/`) and JSON schemas (`sema/`). Licensed under MIT. The rest of this document is in Turkish.
 
-Bağımlılıksız iz kütüphanesi; Python 3.12 stdlib (`python/`) ve TypeScript strict (`ts/`) eş uygulamaları, aynı veri biçimi, ortak altın dosyalar `testdata/`, kayıt biçimi şemaları `sema/`. Sürüm 0.7.0; değişiklikler `CHANGELOG.md`. Lisans: MIT (`LICENSE`).
+Bağımlılıksız iz kütüphanesi; Python 3.12 stdlib (`python/`) ve TypeScript strict (`ts/`) eş uygulamaları, aynı veri biçimi, ortak altın dosyalar `testdata/`, kayıt biçimi şemaları `sema/`. Sürüm 0.7.1; değişiklikler `CHANGELOG.md`. Lisans: MIT (`LICENSE`).
 
 ## Kurulum (tüketici)
 
@@ -12,7 +12,7 @@ Bağımlılıksız iz kütüphanesi; Python 3.12 stdlib (`python/`) ve TypeScrip
 dependencies = ["iz"]
 
 [tool.uv.sources]
-iz = { git = "https://github.com/AlparslanSemiz/iz", rev = "<40 hex commit, v0.7.0 etiketinin>" }
+iz = { git = "https://github.com/AlparslanSemiz/iz", rev = "<40 hex commit, v0.7.1 etiketinin>" }
 ```
 
 `uv lock` kilit dosyasına çözülmüş commit'i yazar; `uv lock --upgrade-package iz` yalnız bilerek, sözleşme testleri yeşilken. Branch ile sabitleme yapılmaz.
@@ -34,7 +34,7 @@ iz = { git = "https://github.com/AlparslanSemiz/iz", rev = "<40 hex commit, v0.7
    - **Kanonik satır kuralı (0.7.0):** her satır, kaydın kanonik serileştirmesi + `\n` ile bayt bayt aynıdır. Kanonik: anahtarlar kod noktasına göre sıralı (iç içe de), boşluksuz, ASCII dışı olduğu gibi, UTF-8; değerler yalnız metin, tam sayı (±2^53−1, I-JSON güvenli aralığı; 64 bit aralığının alt kümesi, iki dilde bayt eşliği bunu gerektirir), bool, null, dizi, nesne. CRLF, boşluklu ya da `\uXXXX` kaçışlı yeniden yazım, aynı anahtarın iki kez geçmesi (grep sahte değeri, ayrıştırıcı sonuncuyu görür), ondalık (`1.0`, `1e0`), eşsiz vekil karakter, BOM, boş satır ve satır sonu olmayan son satır `dogrula`da hatadır (`satır N: kanonik biçimde değil`, `boş satır`, `UTF-8 değil`, `yarım satır`). `sira` tam sayı olmalı (`true`, `"1"` reddedilir: `sıra tam sayı değil`). Yazarken kanonik dışı değer (vekil karakter vb.) `KanonikHatasi` (bir `DefterHatasi`) verir, dosyaya dokunulmaz. Tüm durumlar `testdata/defter_kurallar.json`'da, iki dil aynı iletiyi verir.
    - **Yalnız sona ekleme:** `iz defter-onek <eski> <yeni>` eski dosya yenisinin bayt öneki değilse çıkış 1 (`satır N (bayt B): eski içerik değişmiş` ya da `yeni defter eskisinden kısa (kuyruk kesilmiş)`), okunamazsa 2. Çapa (`.son`) yalnız kazara kesmeyi yakalar; kasıtlı yeniden yazıma karşı tüketici bu komutu git'teki önceki sürüme karşı kapı yapar (aşağıda).
    - **Yarım satır kurtarma:** yazım sırasında çökme son satırı yarım bırakırsa `dogrula` ve `ekle` reddeder. `iz defter-onar [yol]` kilit altında yalnız son satır sonundan sonraki parçayı `<yol>.yarim` dosyasının sonuna taşır (kanıt silinmez, birikir) ve defteri o noktada keser; sonra doğrular (başka bozukluk kalırsa çıkış 1). Tam satırlara dokunmaz.
-   - Eşzamanlılık: okuma+ekleme tek parça kilit altında. Python `fcntl.flock(LOCK_EX)` defter dosyasının kendisinde; TS `${yol}.kilit` dosyası: içerik `{pid, makine, jeton, zaman}` geçici dosya + `link` ile atomik konur (varsa üzerine yazılmaz). Dolu ise 10-50 ms aralıkla bekler, 10 sn sonra `DefterHatasi` (`KILIT.beklemeMs`). Kilit **yalnız sahibi ölüyse ve süre (30 sn, `KILIT.eskiMs`) dolmuşsa** bayat sayılır: aynı makinede ölülük `kill(pid, 0)` = ESRCH ile kanıtlanır; yaşayan sahibin kilidi ne kadar eski olursa olsun alınmaz. Başka makinenin ya da eski biçimin (0.2.x boş içerik) kilidi yalnız süreyle bayat sayılır. Devir hakkı, bayat kilit örneğinin kimliğine (jeton; eski biçimde içerik + inode) bağlı `${yol}.kilit.devir.<kimlik>` dosyasıyla tek sürece verilir; o süreç yoldaki dosyanın hâlâ aynı örnek ve bayat olduğunu doğrulayıp siler. Bayat örnek yerinde durdukça kimse yeni kilit koyamaz, örneği de yalnız hak sahibi siler; bu yüzden hiçbir süreç başkasının taze kilidini kaldıramaz (0.7.0 öncesi taslaktaki rename+link geri koyma yöntemi bunu sağlamıyordu: 14 süreçte iki sahip ve iki `sira 1` satırı gözlendi). Devir hakkını alan süreç ölürse devir dosyası aynı kuralla kaldırılır. Kritik bölgeye girmeden ve çıkarken kilidin hâlâ kendi jetonunu taşıdığı denetlenir; elden çıkmışsa `DefterHatasi`, başkasının kilidine dokunulmaz. Sınanan: belirlenimci yarış testi ve `python3 betikler/gorev.py yuk` (14 süreç x 40 tur, her tur bayat kilitle başlar, bozulma 0). Sınır: pid yeniden kullanılırsa ölü sahip yaşıyor sanılır (güvenli yön: bekler, zaman aşımı verir). Her iki dilde ekleme `fsync` edilir; çapa geçici dosya + `fsync` + `rename` + dizin `fsync` ile yazılır. Ürünler tek dilli olduğundan Python ve TS yazarları birbirini dışlamaz (karışık dilli eşzamanlı yazma desteklenmez).
+   - Eşzamanlılık: okuma+ekleme tek parça kilit altında. Python `fcntl.flock(LOCK_EX)` defter dosyasının kendisinde (Windows'ta `msvcrt.locking`, dosya sonunun ötesindeki tek bayt; süresiz bekler); TS `${yol}.kilit` dosyası: içerik `{pid, makine, jeton, zaman}` geçici dosya + `link` ile atomik konur (varsa üzerine yazılmaz). Dolu ise 10-50 ms aralıkla bekler, 10 sn sonra `DefterHatasi` (`KILIT.beklemeMs`). Kilit **yalnız sahibi ölüyse ve süre (30 sn, `KILIT.eskiMs`) dolmuşsa** bayat sayılır: aynı makinede ölülük `kill(pid, 0)` = ESRCH ile kanıtlanır; yaşayan sahibin kilidi ne kadar eski olursa olsun alınmaz. Başka makinenin ya da eski biçimin (0.2.x boş içerik) kilidi yalnız süreyle bayat sayılır. Devir hakkı, bayat kilit örneğinin kimliğine (jeton; eski biçimde içerik + inode) bağlı `${yol}.kilit.devir.<kimlik>` dosyasıyla tek sürece verilir; o süreç yoldaki dosyanın hâlâ aynı örnek ve bayat olduğunu doğrulayıp siler. Bayat örnek yerinde durdukça kimse yeni kilit koyamaz, örneği de yalnız hak sahibi siler; bu yüzden hiçbir süreç başkasının taze kilidini kaldıramaz (0.7.0 öncesi taslaktaki rename+link geri koyma yöntemi bunu sağlamıyordu: 14 süreçte iki sahip ve iki `sira 1` satırı gözlendi). Devir hakkını alan süreç ölürse devir dosyası aynı kuralla kaldırılır. Kritik bölgeye girmeden ve çıkarken kilidin hâlâ kendi jetonunu taşıdığı denetlenir; elden çıkmışsa `DefterHatasi`, başkasının kilidine dokunulmaz. Sınanan: belirlenimci yarış testi ve `python3 betikler/gorev.py yuk` (14 süreç x 40 tur, her tur bayat kilitle başlar, bozulma 0). Sınır: pid yeniden kullanılırsa ölü sahip yaşıyor sanılır (güvenli yön: bekler, zaman aşımı verir). Her iki dilde ekleme `fsync` edilir; çapa geçici dosya + `fsync` + `rename` + dizin `fsync` ile yazılır (Windows'ta dizin açılamadığı için dizin `fsync`'i atlanır). Ürünler tek dilli olduğundan Python ve TS yazarları birbirini dışlamaz (karışık dilli eşzamanlı yazma desteklenmez).
    - Kural: deterministik makine sonuçları (test, lint, derleme çıktısı) deftere yazılmaz; onlar adım günlüğündedir. Deftere yalnız insan/ajan kararı, istisna ve gerekçe girer.
 3. **Köken kartı**: `python -m iz koken <dosya> [--bicim json|md]`; dosyanın sha256'sından üreten adımı ve girdilerini geriye ağaç olarak verir (Python tarafında).
 
@@ -80,10 +80,11 @@ def defter_onek(yol: str = "iz/defter.jsonl", taban: str = "origin/main") -> int
         eski = b""
     else:
         eski = subprocess.run(["git", "show", f"{taban}:./{yol}"], capture_output=True, check=True).stdout
-    with tempfile.NamedTemporaryFile(suffix=".jsonl") as f:
-        f.write(eski)
-        f.flush()
-        onek = subprocess.run([sys.executable, "-m", "iz", "defter-onek", f.name, yol]).returncode
+    with tempfile.TemporaryDirectory() as d:  # açık NamedTemporaryFile'ı Windows'ta başka süreç okuyamaz
+        f = f"{d}/eski.jsonl"
+        with open(f, "wb") as fw:
+            fw.write(eski)
+        onek = subprocess.run([sys.executable, "-m", "iz", "defter-onek", f, yol]).returncode
     return onek or subprocess.run([sys.executable, "-m", "iz", "defter-dogrula", yol]).returncode
 ```
 

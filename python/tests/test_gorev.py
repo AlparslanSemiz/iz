@@ -23,6 +23,6 @@ def test_kirmizi_kapi_kodu_doner(tmp_path, monkeypatch):
 
 
 def test_wheel_eksikleri():
-    tam = [*gorev.WHEEL_GEREKEN, "iz-0.7.0.dist-info/licenses/LICENSE"]
+    tam = [*gorev.WHEEL_GEREKEN, "iz-0.7.1.dist-info/licenses/LICENSE"]
     assert gorev.wheel_eksikleri(tam) == []
     assert gorev.wheel_eksikleri(tam[1:-1]) == [gorev.WHEEL_GEREKEN[0], "*.dist-info/licenses/LICENSE"]

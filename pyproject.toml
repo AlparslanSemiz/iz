@@ -1,6 +1,6 @@
 [project]
 name = "iz"
-version = "0.7.0"
+version = "0.7.1"
 description = "Bağımlılıksız iz kütüphanesi: adım günlüğü, karar defteri, köken kartı"
 readme = "README.md"
 requires-python = ">=3.12"

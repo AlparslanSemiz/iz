@@ -5,14 +5,23 @@ yeniden biçimlenmiş satır, aynı anahtarın iki kez geçmesi, ondalık ya da 
 """
 from __future__ import annotations
 
-import fcntl
+import errno
 import hashlib
 import json
 import os
 import re
+import sys
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, BinaryIO, NoReturn, cast
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 from .sozlesme import SEMA_SURUMU, SurumHatasi, kayit_surumu
 
@@ -135,6 +144,9 @@ def capa_yolu(yol: Yol) -> Path:
 
 
 def _dizin_fsync(d: Path) -> None:
+    """POSIX'te rename'in kalıcılığı için dizin fsync'i. Windows'ta dizin açılamaz; NTFS üst veriyi günlükler, adım atlanır."""
+    if sys.platform == "win32":
+        return
     fd = os.open(d, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -142,11 +154,53 @@ def _dizin_fsync(d: Path) -> None:
         os.close(fd)
 
 
+if sys.platform == "win32":
+    _WIN_KILIT_KONUMU = 2**62  # Windows kilidi zorunludur (kilitli bayt başka tutamaktan okunamaz): dosya sonunun çok ötesindeki tek bayt
+    _WIN_KILIT_DOLU = (errno.EACCES, errno.EDEADLOCK)  # LK_NBLCK: bölge başka tutamakta; başka her hata kalıcıdır, yükseltilir
+
+    def _win_kilit(f: BinaryIO, kip: int) -> None:
+        """Konum korunur. LK_NBLCK yalnız kilit doluyken 10-50 ms aralıkla yeniden denenir (flock gibi süresiz bekler)."""
+        konum = f.tell()
+        f.seek(_WIN_KILIT_KONUMU)
+        try:
+            bekleme = 0.01
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), kip, 1)
+                    return
+                except OSError as e:
+                    if kip != msvcrt.LK_NBLCK or e.errno not in _WIN_KILIT_DOLU:
+                        raise
+                time.sleep(bekleme)
+                bekleme = min(bekleme * 2, 0.05)
+        finally:
+            f.seek(konum)
+
+    @contextmanager
+    def _kilitli(f: BinaryIO) -> Generator[None]:
+        """Süreçler arası özel kilit (Windows, msvcrt); bekleyerek alınır, istisnada da bırakılır."""
+        _win_kilit(f, msvcrt.LK_NBLCK)
+        try:
+            yield
+        finally:
+            _win_kilit(f, msvcrt.LK_UNLCK)
+else:
+
+    @contextmanager
+    def _kilitli(f: BinaryIO) -> Generator[None]:
+        """Süreçler arası özel kilit (POSIX, flock); istisnada da bırakılır."""
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
 def capa_yaz(yol: Yol, hash_: str) -> None:
     """Son kaydın hash'i ayrı dosyada: kuyruk kesmeyi dogrula() yakalar. Geçici dosya + fsync + rename."""
     c = capa_yolu(yol)
     gecici = c.with_name(c.name + ".tmp")
-    with gecici.open("w", encoding="utf-8") as f:
+    with gecici.open("w", encoding="utf-8", newline="\n") as f:  # Windows'ta da LF (bayt bayt aynı çapa)
         f.write(hash_ + "\n")
         f.flush()
         os.fsync(f.fileno())
@@ -206,27 +260,23 @@ def ekle(yol: Yol, tur: str, ozne: str, karar: str, gerekce: str, kim: str, anah
     """Kilit altında okuyup ekler: süreçler arası okuma+yazma tek parça (flock)."""
     p = Path(yol)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("ab") as f:
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-        try:
-            hatalar, kayitlar = _incele(p)
-            if hatalar:
-                raise DefterHatasi(f"defter bozuk, ekleme reddedildi: {hatalar[0]}")
-            if any(k["anahtar"] == anahtar for k in kayitlar):
-                raise DefterHatasi(f"anahtar zaten var: {anahtar}")
-            onceki = str(kayitlar[-1]["hash"]) if kayitlar else SIFIR
-            zaman = zaman or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            kayit: dict[str, Any] = dict(sema_surumu=SEMA_SURUMU, sira=len(kayitlar) + 1, onceki=onceki, tur=tur,
-                                         ozne=ozne, karar=karar, gerekce=gerekce, kim=kim, anahtar=anahtar, zaman=zaman)
-            if (h := alan_hatasi({**kayit, "hash": SIFIR})) is not None:
-                raise DefterHatasi(f"geçersiz kayıt: {h}")
-            kayit["hash"] = ozet(kayit)  # kanonik değilse (vekil, ondalık) burada KanonikHatasi, dosyaya dokunulmaz
-            f.write((kanonik(kayit) + "\n").encode("utf-8"))
-            f.flush()
-            os.fsync(f.fileno())
-            capa_yaz(p, kayit["hash"])
-        finally:
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    with p.open("ab") as f, _kilitli(f):
+        hatalar, kayitlar = _incele(p)
+        if hatalar:
+            raise DefterHatasi(f"defter bozuk, ekleme reddedildi: {hatalar[0]}")
+        if any(k["anahtar"] == anahtar for k in kayitlar):
+            raise DefterHatasi(f"anahtar zaten var: {anahtar}")
+        onceki = str(kayitlar[-1]["hash"]) if kayitlar else SIFIR
+        zaman = zaman or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        kayit: dict[str, Any] = dict(sema_surumu=SEMA_SURUMU, sira=len(kayitlar) + 1, onceki=onceki, tur=tur,
+                                     ozne=ozne, karar=karar, gerekce=gerekce, kim=kim, anahtar=anahtar, zaman=zaman)
+        if (h := alan_hatasi({**kayit, "hash": SIFIR})) is not None:
+            raise DefterHatasi(f"geçersiz kayıt: {h}")
+        kayit["hash"] = ozet(kayit)  # kanonik değilse (vekil, ondalık) burada KanonikHatasi, dosyaya dokunulmaz
+        f.write((kanonik(kayit) + "\n").encode("utf-8"))
+        f.flush()
+        os.fsync(f.fileno())
+        capa_yaz(p, kayit["hash"])
     return kayit
 
 
@@ -254,22 +304,18 @@ def onar(yol: Yol) -> tuple[int, Path | None]:
     Yalnız yarım parçaya dokunur; tam satırlar olduğu gibi kalır. (taşınan bayt, .yarim yolu) döner.
     """
     p = Path(yol)
-    with p.open("r+b") as f:
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-        try:
-            veri = f.read()
-            _, yarim = _bol(veri)
-            if not yarim:
-                return 0, None
-            y = yarim_yolu(p)
-            with y.open("ab") as yf:  # kanıt: önceki .yarim içeriği silinmez
-                yf.write(yarim + b"\n")
-                yf.flush()
-                os.fsync(yf.fileno())
-            f.truncate(len(veri) - len(yarim))
-            f.flush()
-            os.fsync(f.fileno())
-            _dizin_fsync(p.parent)
-            return len(yarim), y
-        finally:
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    with p.open("r+b") as f, _kilitli(f):
+        veri = f.read()
+        _, yarim = _bol(veri)
+        if not yarim:
+            return 0, None
+        y = yarim_yolu(p)
+        with y.open("ab") as yf:  # kanıt: önceki .yarim içeriği silinmez
+            yf.write(yarim + b"\n")
+            yf.flush()
+            os.fsync(yf.fileno())
+        f.truncate(len(veri) - len(yarim))
+        f.flush()
+        os.fsync(f.fileno())
+        _dizin_fsync(p.parent)
+        return len(yarim), y
