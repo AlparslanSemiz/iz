@@ -7,7 +7,7 @@ Sürümleme semver'e uyar ve kayıt biçimi sözleşmesine bağlıdır:
 
 Okuyucu N ve N-1 biçimini okur, daha eskisini ve bilmediği ileri sürümü reddeder.
 
-## Yayımlanmamış
+## 0.7.1 (2026-12-01)
 
 - Windows uyumu (patch; POSIX davranışı değişmedi): defter kilidi Windows'ta `msvcrt.locking` (dosya sonunun ötesinde tek bayt, süresiz bekleyerek), POSIX'te yine `flock`; dizin fsync'i Windows'ta atlanır (Python ve TS); çapa dosyası her platformda LF yazılır; README tüketici kapısı açık `NamedTemporaryFile` yerine geçici dizin kullanır.
 
